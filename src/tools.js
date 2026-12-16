@@ -837,7 +837,7 @@ export function createTools(defineTool) {
       name: 'wx135_lint',
       description:
         '成稿体检（写回编辑器之前）：检查 compose 产出的 article.html（或 135 正文 HTML）里的常见问题——'
-        + '未填占位符/undefined、模板里没有的纯色/渐变色块、小字说明/图注、证书类图被拉成全宽、'
+        + '未填占位符/undefined、模板里没有的纯色/渐变色块、自造色底金句条、小字说明/图注、证书类图被拉成全宽、'
         + '加粗略从短语中间开始、问答加粗不一致、整段加粗、分节标题直白列成果、专栏缺少「个人信息」。'
         + '可选传 frame（模板框架，用来判断哪些底色是模板自带的）与 column（专栏 id，如 li-xue-pi-dui）；'
         + '只读不改文件。',

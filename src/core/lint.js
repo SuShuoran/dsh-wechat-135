@@ -231,6 +231,25 @@ export function lintArticleHtml(input, opts = {}) {
     }
   }
 
+  // 5.5) 自造纯色/渐变文字条（金句条、标签条）——图 7 那种蓝底白字引语
+  {
+    // 找带背景（solid/gradient）且里面只有一段短引语（带引号）的块；模板自带的不算
+    const framePlain = stripTags(frameHtml);
+    const blockRe = /<section\b[^>]*style="[^"]*(?:background(?:-color)?|linear-gradient|radial-gradient)[^"]*"[^>]*>([\s\S]{0,600}?)<\/section>/gi;
+    let m;
+    let flagged = 0;
+    while ((m = blockRe.exec(html)) && flagged < 3) {
+      const inner = m[1];
+      if (/<img\b/i.test(inner)) continue; // 有图的不算文字条
+      const text = stripTags(inner);
+      if (text.length < 5 || text.length > 60) continue;
+      if (!/[“”"「」『』]/.test(text)) continue; // 只查引语类
+      if (framePlain && framePlain.includes(text)) continue; // 模板自带的引语
+      flagged += 1;
+      add('warn', 'quote-block', `疑似自造色底文字条/金句条（「${text.slice(0, 36)}」）：引语用模板自带样式或普通段落，不要自己加纯色/渐变底条`);
+    }
+  }
+
   // 6) 专栏规则
   {
     const colOpt = opts.column && typeof opts.column === 'object' ? opts.column : getColumn(opts.column || '');

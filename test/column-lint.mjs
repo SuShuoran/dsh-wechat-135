@@ -55,10 +55,11 @@ const bad = [
   '<p>问：<strong>第一题？</strong></p>',
   '<img src="y" title="undefined" style="width:60%;" />',                                                // undefined
   '<p>这里有 **没转换的标记** </p>',                                                                      // ** 残留
+  '<section style="background:linear-gradient(90deg,#176cc3,#3a8ee6);"><p>“怀着希望旅行，比抵达终点更美好”</p></section>', // 自造金句条
 ].join('');
 const r = lintArticleHtml(bad, { frameHtml: frame, column: 'li-xue-pi-dui' });
 const rules = new Set(r.issues.map((i) => i.rule));
-for (const need of ['custom-color', 'small-text', 'big-image', 'bold-split', 'qa-bold', 'undefined', 'bold-markup', 'column-heading', 'column-profile']) {
+for (const need of ['custom-color', 'small-text', 'big-image', 'bold-split', 'qa-bold', 'undefined', 'bold-markup', 'column-heading', 'column-profile', 'quote-block']) {
   assert.ok(rules.has(need), `lint 应报 ${need}，实际：${[...rules].join(', ')}`);
 }
 assert.equal(r.ok, false, '有 error 时 ok 应为 false（这里缺个人信息）');
