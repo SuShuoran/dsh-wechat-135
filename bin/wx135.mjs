@@ -15,7 +15,8 @@
  *   node plugins/dsh-wechat-135/bin/wx135.mjs analyze
  *   node plugins/dsh-wechat-135/bin/wx135.mjs clean [--photos 0,1,2] [--out DIR]
  *   node plugins/dsh-wechat-135/bin/wx135.mjs upload <图片1> [图片2 ...]
- *   node plugins/dsh-wechat-135/bin/wx135.mjs compose <frame.html> <plan.json> [--footer red|blue|none]
+ *   node plugins/dsh-wechat-135/bin/wx135.mjs compose <frame.html> <plan.json> [--footer red|blue|none] [--column li-xue-pi-dui]
+ *   node plugins/dsh-wechat-135/bin/wx135.mjs lint <article.html> [--frame <frame.html>] [--column li-xue-pi-dui]
  *   node plugins/dsh-wechat-135/bin/wx135.mjs finish [--sync]
  *   node plugins/dsh-wechat-135/bin/wx135.mjs demo <模板html> [--out DIR]
  *
@@ -57,6 +58,8 @@ import { uploadImage } from '../src/core/upload.js';
 import { finishArticle } from '../src/core/finish.js';
 import { imageSize } from '../src/core/imagesize.js';
 import { buildImageAtlas } from '../src/core/atlas.js';
+import { applyColumnDefaults, columnTitleHint, listColumns } from '../src/core/columns.js';
+import { formatLintReport, lintArticleHtml } from '../src/core/lint.js';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -72,6 +75,8 @@ for (let i = 1; i < argv.length; i += 1) {
   else if (a === '--out') flags.out = argv[++i];
   else if (a === '--tab') flags.tab = argv[++i];
   else if (a === '--footer') flags.footer = argv[++i];
+  else if (a === '--column') flags.column = argv[++i];
+  else if (a === '--frame') flags.frame = argv[++i];
   else if (a === '--qr') flags.qr = argv[++i];
   else positionals.push(a);
 }
@@ -384,36 +389,50 @@ async function main() {
     if (!frameFile || !planFile) throw new Error('compose 需要 <frame.html> <plan.json>');
     const frameHtml = readFileSync(resolve(frameFile), 'utf8');
     const plan = JSON.parse(readFileSync(resolve(planFile), 'utf8'));
+    // 专栏规范：profile → 个人信息分节；副标题禁用词检查；默认尾部
+    let columnWarnings = [];
+    let columnHint = '';
+    if (flags.column || plan.column) {
+      const cr = applyColumnDefaults(plan, flags.column || plan.column);
+      columnWarnings = cr.warnings || [];
+      columnHint = columnTitleHint(plan, cr.column.id);
+    }
     const footerStyle = flags.footer || plan.footerStyle || 'blue';
     const footerHtml = loadFooterHtml(footerStyle);
     const browser = await ensureBrowser({ launch: true });
     if (!browser.ok) throw new Error(browser.error || '浏览器不可用');
     const host = browser.host || DEFAULT_HOST;
     const targets = await listTargets(host);
-    // 1) 本地图片上传（需要编辑器页的登录态）
-    const editorTarget = targets.find((t) => isEditorUrl(t.url || ''));
-    if (!editorTarget) throw new Error('没有 135 编辑器标签页，无法上传图片');
-    const editorConn = await connectTarget(editorTarget);
+    // 1) 本地图片上传（需要编辑器页的登录态）；全是 URL 时不用连 135 编辑器
+    const hasLocalImages = (plan.sections || []).some((sec) => (sec.images || []).some((it) => {
+      const raw = typeof it === 'string' ? it : it?.url || '';
+      return raw && !/^(https?|data):/i.test(raw);
+    }));
     const uploads = [];
-    try {
-      for (const sec of plan.sections || []) {
-        const next = [];
-        for (const item of sec.images || []) {
-          const raw = typeof item === 'string' ? item : item?.url || '';
-          if (!raw) continue;
-          if (/^(https?|data):/i.test(raw)) { next.push(item); continue; }
-          const p = resolve(raw);
-          if (!existsSync(p)) throw new Error(`plan 里的图片不存在：${p}`);
-          const size = imageSize(p);
-          const up = await uploadImage(editorConn, p);
-          uploads.push({ file: p, ok: up.ok, url: up.url, state: up.state, error: up.error });
-          if (!up.ok) throw new Error(`上传失败：${p}（${up.state || up.body || 'unknown'}）`);
-          next.push({ url: up.url, w: size?.width || 0, h: size?.height || 0 });
+    if (hasLocalImages) {
+      const editorTarget = targets.find((t) => isEditorUrl(t.url || ''));
+      if (!editorTarget) throw new Error('没有 135 编辑器标签页，无法上传图片');
+      const editorConn = await connectTarget(editorTarget);
+      try {
+        for (const sec of plan.sections || []) {
+          const next = [];
+          for (const item of sec.images || []) {
+            const raw = typeof item === 'string' ? item : item?.url || '';
+            if (!raw) continue;
+            if (/^(https?|data):/i.test(raw)) { next.push(item); continue; }
+            const p = resolve(raw);
+            if (!existsSync(p)) throw new Error(`plan 里的图片不存在：${p}`);
+            const size = imageSize(p);
+            const up = await uploadImage(editorConn, p);
+            uploads.push({ file: p, ok: up.ok, url: up.url, state: up.state, error: up.error });
+            if (!up.ok) throw new Error(`上传失败：${p}（${up.state || up.body || 'unknown'}）`);
+            next.push({ url: up.url, w: size?.width || 0, h: size?.height || 0, ...(item && typeof item === 'object' && item.role ? { role: item.role } : {}) });
+          }
+          sec.images = next;
         }
-        sec.images = next;
+      } finally {
+        editorConn.close();
       }
-    } finally {
-      editorConn.close();
     }
     // 2) 沙箱合成 + 预览截图
     const sandboxTarget = await ensureSandboxTab(host, targets);
@@ -426,18 +445,45 @@ async function main() {
       const articlePath = join(dir, 'article.html');
       writeFileSync(articlePath, composed.html, 'utf8');
       writeFileSync(join(dir, 'plan.used.json'), JSON.stringify(plan, null, 2), 'utf8');
+      const lint = lintArticleHtml(composed.html, { frameHtml, column: plan.column || '' });
+      writeFileSync(join(dir, 'lint.json'), JSON.stringify(lint, null, 2), 'utf8');
       await loadSandboxHtml(sandbox, composed.html);
       const shots = await capturePageSlices(sandbox, { outDir: dir, maxSlices: 12, prefix: 'compose' });
       print('footer', footerStyle);
       print('uploads', uploads.map((u) => ({ ok: u.ok, url: u.url })));
+      if (columnHint) print('column', columnHint);
+      if (columnWarnings.length) print('columnWarnings', columnWarnings);
       print('stats', composed.stats);
       print('debug', composed.debug);
+      print('lint', formatLintReport(lint));
       print('article', articlePath);
       print('shots', shots.files);
       print('dir', dir);
     } finally {
       sandbox.close();
     }
+    return;
+  }
+
+  if (cmd === 'columns') {
+    print('columns', listColumns());
+    return;
+  }
+
+  if (cmd === 'lint') {
+    const [articleFile] = positionals;
+    if (!articleFile) throw new Error('lint 需要 <article.html>');
+    if (!existsSync(resolve(articleFile))) throw new Error(`article 不存在：${articleFile}`);
+    const articleHtml = readFileSync(resolve(articleFile), 'utf8');
+    let frameHtml = '';
+    if (flags.frame) {
+      if (!existsSync(resolve(flags.frame))) throw new Error(`frame 不存在：${flags.frame}`);
+      frameHtml = readFileSync(resolve(flags.frame), 'utf8');
+    }
+    const lint = lintArticleHtml(articleHtml, { frameHtml, column: flags.column || '' });
+    print('lint', formatLintReport(lint));
+    print('stats', lint.stats);
+    print('issues', lint.issues);
     return;
   }
 

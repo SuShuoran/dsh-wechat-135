@@ -43,6 +43,8 @@ import { loadFooterHtml, listFooterStyles } from './core/footer.js';
 import { uploadImage } from './core/upload.js';
 import { finishArticle } from './core/finish.js';
 import { imageSize } from './core/imagesize.js';
+import { applyColumnDefaults, columnTitleHint, listColumns } from './core/columns.js';
+import { formatLintReport, lintArticleHtml } from './core/lint.js';
 
 /** 宿主只接受无损 JSON；把 undefined / NaN / Infinity 都清掉。 */
 export function toLosslessJson(value) {
@@ -697,15 +699,20 @@ export function createTools(defineTool) {
         + '会自动上传 plan 里的本地图片到 135 图床、填标题/导语/分节标题/正文/条目、按规则排图片'
         + '（全景合照全宽、3 竖图一行三张、其余两两一行）、加文字/图片来源、拼固定尾部。'
         + '**不写编辑器**——产物 article.html 再用 wx135_write 写回。'
-        + 'plan.json 字段：title[]、subtitle、lead[]、sections[{heading,label,paragraphs[],items[],'
-        + 'subsections[{heading,items[]}],images[],textColor}]、closing、'
-        + 'credits{文字来源,图片来源}、networkEditors、footerStyle。'
+        + 'plan.json 字段：title[]、subtitle、column、profile{姓名,专业班级,保研院校,GPA,学分成绩,专业排名,个人经历}、'
+        + 'lead[]、sections[{heading,subheading,label,paragraphs[],items[],subsections[{heading,items[]}],'
+        + 'images[url|{url,role}],textColor}]、closing、credits{文字来源,图片来源}、networkEditors、footerStyle。'
+        + '正文段落支持 **整短语/整句** 加粗（转成 <strong>）；分节第二行可用 subheading（填模板 subhead 槽位）。'
+        + 'images 的 role: cert=证书/奖状（≤60% 小图）、note=笔记/材料（≤68%）、photo=默认。'
+        + '传 column（如 li-xue-pi-dui「理学π对」）会套用专栏规范：自动把 profile 写成「个人信息」分节、'
+        + '校验副标题禁用词并给标题格式提醒；合成后自动跑 wx135_lint，把问题列在输出里（会写 lint.json）。'
         + '合成后按手机宽度扫一遍截图做「版式兜底」：文字直接压在纸纹/图案/照片上 → 套同色系实色框'
         + '（assets/snippets/solid-plate.html）；删图后出现 >200px 连续空白 → 补一条主题色细分隔线'
-        + '（assets/snippets/divider.html，一篇 2–3 处上限）。见 WORKFLOW.md §4.5。',
+        + '（assets/snippets/divider.html，一篇 2–3 处上限）。见 WORKFLOW.md §4.5 与 columns/li-xue-pi-dui.md。',
       parameters: {
         frame: { type: 'string', required: true, description: '框架 HTML 路径（clean 的 frame.html）。' },
         plan: { type: 'string', required: true, description: '内容方案 plan.json 路径。' },
+        column: { type: 'string', description: `专栏 id（可选）：${listColumns().map((c) => `${c.id}=${c.name}`).join(' / ')}；默认取 plan.column。` },
         footerStyle: { type: 'string', description: `固定尾部样式：${listFooterStyles().join(' / ') || 'blue'} / none；默认取 plan.footerStyle，否则 blue。` },
         outDir: { type: 'string', description: '输出目录；默认 ~/.dsh/wechat-135/out/compose-<时间>。' },
         preview: { type: 'boolean', description: '是否渲染沙箱预览截图，默认 true。' },
@@ -728,31 +735,51 @@ export function createTools(defineTool) {
         if (!args.plan || !existsSync(args.plan)) throw new Error(`plan 不存在：${args.plan}`);
         const frameHtml = readFileSync(args.frame, 'utf8');
         const plan = JSON.parse(readFileSync(args.plan, 'utf8'));
+        // 专栏规范：把 plan.profile 写成「个人信息」分节、校验副标题用词、补默认尾部
+        let columnWarnings = [];
+        let columnHint = '';
+        if (args.column || plan.column) {
+          const cr = applyColumnDefaults(plan, args.column || plan.column);
+          columnWarnings = cr.warnings || [];
+          columnHint = columnTitleHint(plan, cr.column.id);
+        }
         const footerStyle = args.footerStyle || plan.footerStyle || 'blue';
         const footerHtml = loadFooterHtml(footerStyle);
         const dir = ensureDir(args.outDir || join(outDir(), `compose-${stamp()}`));
 
-        // 1) 本地图片上传到 135 图床
-        const { conn: editorConn, host, targets } = await connectEditor({});
+        // 1) 本地图片上传到 135 图床（全是 URL 时不连编辑器、不要求 135 登录）
+        const browser = await ensureBrowser({ launch: true });
+        if (!browser.ok) {
+          throw new Error(`浏览器调试端口没起来（${browser.error}）。让用户在自己的终端里执行：\n${browser.manualCommand || manualLaunchCommand()}`);
+        }
+        const host = browser.host || DEFAULT_HOST;
+        const targets = await listTargets(host);
+        const hasLocalImages = (plan.sections || []).some((sec) => (sec.images || []).some((it) => {
+          const raw = typeof it === 'string' ? it : (it && it.url) || '';
+          return raw && !/^(https?|data):/i.test(raw);
+        }));
         const uploads = [];
-        try {
-          for (const sec of plan.sections || []) {
-            const next = [];
-            for (const item of sec.images || []) {
-              const raw = typeof item === 'string' ? item : (item && item.url) || '';
-              if (!raw) continue;
-              if (/^(https?|data):/i.test(raw)) { next.push(item); continue; }
-              if (!existsSync(raw)) throw new Error(`plan 里的图片不存在：${raw}`);
-              const size = imageSize(raw);
-              const up = await uploadImage(editorConn, raw);
-              uploads.push({ file: raw, ok: up.ok, url: up.url, state: up.state, error: up.error });
-              if (!up.ok) throw new Error(`上传失败：${raw}（${up.state || up.body || 'unknown'}）`);
-              next.push({ url: up.url, w: size?.width || 0, h: size?.height || 0 });
+        if (hasLocalImages) {
+          const { conn: editorConn } = await connectEditor({});
+          try {
+            for (const sec of plan.sections || []) {
+              const next = [];
+              for (const item of sec.images || []) {
+                const raw = typeof item === 'string' ? item : (item && item.url) || '';
+                if (!raw) continue;
+                if (/^(https?|data):/i.test(raw)) { next.push(item); continue; }
+                if (!existsSync(raw)) throw new Error(`plan 里的图片不存在：${raw}`);
+                const size = imageSize(raw);
+                const up = await uploadImage(editorConn, raw);
+                uploads.push({ file: raw, ok: up.ok, url: up.url, state: up.state, error: up.error });
+                if (!up.ok) throw new Error(`上传失败：${raw}（${up.state || up.body || 'unknown'}）`);
+                next.push({ url: up.url, w: size?.width || 0, h: size?.height || 0, ...(item && typeof item === 'object' && item.role ? { role: item.role } : {}) });
+              }
+              sec.images = next;
             }
-            sec.images = next;
+          } finally {
+            editorConn.close();
           }
-        } finally {
-          editorConn.close();
         }
 
         // 2) 沙箱里合成
@@ -765,6 +792,9 @@ export function createTools(defineTool) {
           const articlePath = join(dir, 'article.html');
           writeFileSync(articlePath, composed.html, 'utf8');
           writeFileSync(join(dir, 'plan.used.json'), JSON.stringify(plan, null, 2), 'utf8');
+          // 成稿体检（写回之前拦问题）
+          const lint = lintArticleHtml(composed.html, { frameHtml, column: plan.column || '' });
+          writeFileSync(join(dir, 'lint.json'), JSON.stringify(lint, null, 2), 'utf8');
           let shots = [];
           if (args.preview !== false) {
             await loadSandboxHtml(sandboxConn, composed.html);
@@ -777,19 +807,82 @@ export function createTools(defineTool) {
             `新增分节 ${st.addedSections}、删多余分节 ${st.removedSections}、补段落 ${st.paragraphsAdded}、放图 ${st.imagesPlaced}`,
             `上传图片 ${uploads.filter((u) => u.ok).length}/${uploads.length} 张`,
             `固定尾部：${footerStyle}${footerStyle === 'none' ? '' : '（含四审署名，网络编辑已替换）'}`,
+            columnHint ? `专栏：${columnHint}` : '',
+            ...columnWarnings.map((w) => `专栏提醒：${w}`),
+            formatLintReport(lint),
             `文章 HTML：${articlePath}`,
             `方案（含图床 URL）：${join(dir, 'plan.used.json')}`,
+            `体检结果：${join(dir, 'lint.json')}`,
             shots.length ? '预览截图（沙箱渲染，图片可能因热链不显示，最终以 135 预览为准）：' : '',
             ...shots.map((f) => `- ${f}`),
             '',
-            '下一步：wx135_write 写回编辑器 → wx135_finish 保存 + 预览二维码。',
+            lint.ok
+              ? '下一步：wx135_write 写回编辑器 → wx135_save 保存（默认交付到此为止）。'
+              : '⚠ lint 有 error：先修完再写回编辑器。',
           ].filter(Boolean);
           return result(lines.join('\n'), {
-            articlePath, planPath: join(dir, 'plan.used.json'), shots, stats: st, uploads, footerStyle,
+            articlePath, planPath: join(dir, 'plan.used.json'), lintPath: join(dir, 'lint.json'),
+            shots, stats: st, uploads, footerStyle, lint, column: plan.column || null, columnWarnings,
           });
         } finally {
           sandboxConn.close();
         }
+      },
+    }),
+  );
+
+  // ─────────────────────────────────────────────────────────── lint
+  tools.push(
+    defineTool({
+      name: 'wx135_lint',
+      description:
+        '成稿体检（写回编辑器之前）：检查 compose 产出的 article.html（或 135 正文 HTML）里的常见问题——'
+        + '未填占位符/undefined、模板里没有的纯色/渐变色块、小字说明/图注、证书类图被拉成全宽、'
+        + '加粗略从短语中间开始、问答加粗不一致、整段加粗、分节标题直白列成果、专栏缺少「个人信息」。'
+        + '可选传 frame（模板框架，用来判断哪些底色是模板自带的）与 column（专栏 id，如 li-xue-pi-dui）；'
+        + '只读不改文件。',
+      parameters: {
+        article: { type: 'string', required: true, description: '成稿 HTML 路径（article.html，或从 135 导出的正文 HTML）。' },
+        frame: { type: 'string', description: '模板框架 HTML（frame.html）；传了才能查「模板里没有的新色块/渐变」。' },
+        column: { type: 'string', description: `专栏 id（可选）：${listColumns().map((c) => `${c.id}=${c.name}`).join(' / ')}。` },
+        plan: { type: 'string', description: 'plan.json（可选）：没有直接给 column 时从 plan.column 读取。' },
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            text: { type: 'string', required: true },
+            data: { type: 'json' },
+          },
+        },
+        render(_args, value) {
+          return [{ type: 'text', text: value.text }];
+        },
+      },
+      async execute(args = {}) {
+        if (!args.article || !existsSync(args.article)) throw new Error(`article 不存在：${args.article}`);
+        const articleHtml = readFileSync(args.article, 'utf8');
+        let frameHtml = '';
+        if (args.frame) {
+          if (!existsSync(args.frame)) throw new Error(`frame 不存在：${args.frame}`);
+          frameHtml = readFileSync(args.frame, 'utf8');
+        }
+        let column = args.column || '';
+        if (!column && args.plan && existsSync(args.plan)) {
+          try {
+            const p = JSON.parse(readFileSync(args.plan, 'utf8'));
+            column = p.column || '';
+          } catch { /* plan 读不了就不做专栏检查 */ }
+        }
+        const lint = lintArticleHtml(articleHtml, { frameHtml, column });
+        const lines = [
+          formatLintReport(lint),
+          `体检统计：新色块 ${lint.stats.customColors} / 新增渐变 ${lint.stats.newGradients} / 小字 ${lint.stats.smallTexts}`
+            + ` / 大类图 ${lint.stats.bigImages} / 加粗 ${lint.stats.strongs} 处`,
+          lint.ok ? '结论：可以写回编辑器（warn 项尽量处理）。' : '结论：有 error，先修完再写回编辑器。',
+        ];
+        return result(lines.join('\n'), { ...lint, article: args.article, frame: args.frame || null, column: column || null });
       },
     }),
   );

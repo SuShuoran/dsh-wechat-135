@@ -5,7 +5,7 @@
 > **本仓库面向西北农林科技大学理学院 融媒体部 / 同学内部共享**。
 > 里面包含学院公众号「理学新苑」的固定尾部样式与四审署名，请不要外传或用于其他公众号。
 
-给 DSH（DeepSeek Harness）用的插件（v0.3.1）：把「135 编辑器 + 微信公众号排版」这条链路变成
+给 DSH（DeepSeek Harness）用的插件（v0.5.0）：把「135 编辑器 + 微信公众号排版」这条链路变成
 agent 可调用的工具。不依赖任何 npm 包，浏览器操作全部走本机 Chrome DevTools Protocol（CDP）。
 
 > 为什么不是「135 编辑器插件」：135 的开放平台是让企业把 135 编辑器**嵌进自家系统**
@@ -19,12 +19,12 @@ agent 可调用的工具。不依赖任何 npm 包，浏览器操作全部走本
 1. **登录 135**：双击 `scripts/launch-debug-browser.cmd`，在打开的 Edge 窗口里扫码登录 135 账号。
    （这个窗口要一直开着；登录态存在独立 profile `%USERPROFILE%\.dsh\wechat-135\browser`，只登一次）
 2. **装进 DSH**：把本目录放到工作区，然后用 `plugin_manager install_bundle`（target=本目录绝对路径）；
-   重启 DSH 后 agent 就有 11 个 `wx135_*` 工具。
+   重启 DSH 后 agent 就有 12 个 `wx135_*` 工具。
 3. **不想装 DSH 也能用**：直接跑 CLI，例如
    `node bin/wx135.mjs status`、`node bin/wx135.mjs read --save`、`node bin/wx135.mjs analyze`。
 4. 完整排版流程见 [WORKFLOW.md](./WORKFLOW.md)。
 
-## 已实现的工具（11 个）
+## 已实现的工具（12 个）
 
 | 工具 | 作用 | 关键点 |
 |---|---|---|
@@ -37,8 +37,9 @@ agent 可调用的工具。不依赖任何 npm 包，浏览器操作全部走本
 | `wx135_save` | 点「快速保存」/「保存同步」 | 监听网络请求确认保存真的发出去了 |
 | `wx135_preview` | 打开「预览分享」取临时预览地址 + 二维码地址 | 约 1 小时有效 |
 | `wx135_upload` | 本地图片上传到 135 图床 | 返回 bexp URL（带时效，尽快写回） |
-| `wx135_compose` | **排版合成**：框架 + plan.json → 整篇 article.html | 自动传图、填文字、排图片、拼固定尾部；不写编辑器 |
-| `wx135_finish` | 快速保存 + 预览链接 + **预览二维码 PNG** | 收尾一步到位 |
+| `wx135_compose` | **排版合成**：框架 + plan.json → 整篇 article.html | 自动传图、填文字、排图片、拼固定尾部；支持专栏规范；自动跑 lint；不写编辑器 |
+| `wx135_lint` | **成稿体检**：占位符/undefined、模板外新色块、小字、大证书、加粗断句、问答不一致、直白副标题、缺个人信息 | 写回前跑；传 frame 才能查出模板外新色块 |
+| `wx135_finish` | 快速保存 + 预览链接 + 预览二维码 PNG | 按需用（默认只要求保存文章） |
 
 > 完整流程见 [WORKFLOW.md](./WORKFLOW.md)；plan.json 格式见那里第 3 节。
 
@@ -85,21 +86,40 @@ clean 不再"按字号一刀切"，而是把文字叶子判成 6 类角色（`sr
 模板能不能自动套版，看 analyze 报告里的「槽位角色预测」与「compose 预期分节数」即可；
 改判定规则后跑 `npm run calibrate -- <模板.html> --clean --compose` 做离线校准（不碰编辑器）。
 
-## 排版规则（v0.4.0）
+## 专栏：理学π对（v0.5.0）
+
+固定栏目规则收在 [columns/li-xue-pi-dui.md](./columns/li-xue-pi-dui.md)（代码里对应 `src/core/columns.js`）。
+plan 里写 `"column": "li-xue-pi-dui"`（或 compose 传 `column=li-xue-pi-dui`）就会：
+
+- **个人信息统一**：`plan.profile`（姓名/专业班级/政治面貌/保研院校/GPA/学分成绩/专业排名/个人经历）
+  自动变成第一节 `个人信息`；不做三栏数据卡
+- **副标题禁用词**：分节标题出现「成果/证书/结果/奖项/荣誉/成绩/排名/简历/概况」会提醒改写成文艺/对偶的概述句
+- **推送标题格式提醒**：`理学π对 | 姓名：短句`
+- **图片规则**：`images: [{url, role: "cert"}]` 证书类 ≤60% 宽、多张拼小图；`role: "note"` 笔记 ≤68%；笔记图默认不放
+- **正文加粗**：`**整短语/整句**` → `<strong>`；不能只粗固定短语后半句，问答统一加粗
+- **成稿体检**：合成后自动跑 `lint`（`outDir/lint.json`），可单独调 `wx135_lint`
+
+## 排版规则（v0.5.0）
 
 合成时按这些规则自动处理（详见 [WORKFLOW.md](./WORKFLOW.md) 第 3 节）：
 
 - **正文**：14px / 行距 1.75 / 字距 2px / 首行缩进 2em；深色底自动换白字（可用 `plan.textColor` 覆盖）
-- **标题**：内文大标题按模板槽位填；模板有"编号槽位"时 `sections[].label`（`PART.01`/`01`/`一、`）自动填
+- **标题**：内文大标题按模板槽位填；模板有"编号槽位"时 `sections[].label`（`PART.01`/`01`/`一、`）自动填；
+  两行式分节标题第二行用 `sections[].subheading`（填模板 `subhead` 槽位）
 - **二级标题**：`subsections[].heading` **复用模板自带的分节标题样式**（同字体/颜色/字重，字号约 0.78 倍、无缩进），不另造样式
-- **图片**：宽高比 ≥1.5（合影/全景）单张全宽；3 张竖图一行三张；其余两两一行；落单 92%
+- **加粗**：段落里 `**…**` → `<strong>`；只粗完整短语/整句；问答同类一致（见专栏手册）
+- **图片**：宽高比 ≥1.5（合影/全景）单张全宽；3 张竖图一行三张；其余两两一行；落单 92%；
+  `role: "cert"` ≤60% / `role: "note"` ≤68% / 多张并排
+- **图注/小字**：不加（v0.3.1 起去掉图注；任何 ≤12px 说明小字都不要加）
 - **条目**：`sections[].items` 自动编号（通知/须知类）；`subsections` 里也可跟条目
 - **结构自适应**：模板分节不够时克隆最后一节，多了整段删除
 - **视觉兜底（v0.4.2）**：文字直接压在有纹理/图案/照片的底上时，套同色系实色框
   （`assets/snippets/solid-plate.html`）；删图后版面出现大片空白时，补一条主题色细分割线
   （`assets/snippets/divider.html`）。规则细节见 [WORKFLOW.md](./WORKFLOW.md) §4.5
+- **成稿体检（v0.5.0）**：`wx135_lint` / compose 自动 lint —— 未填占位符、undefined、模板外纯色/渐变色块、
+  小字、证书大图、加粗断句、问答加粗不一致、直白副标题、缺个人信息
 
-三种常见体裁（活动预告 / 活动回顾 / 通知须知）的结构模板见 WORKFLOW.md。
+四种常见体裁（活动预告 / 活动回顾 / 通知须知 / 人物专访·理学π对）的结构模板见 WORKFLOW.md。
 
 ## 数据目录
 
@@ -123,6 +143,8 @@ node bin\wx135.mjs read --save
 node bin\wx135.mjs analyze
 node bin\wx135.mjs shot --mode editor --max 6
 node bin\wx135.mjs demo <某个模板.html> --out <输出目录>
+node bin\wx135.mjs lint <article.html> --frame <frame.html> --column li-xue-pi-dui
+node bin\wx135.mjs columns
 ```
 
 `demo` 会把模板灌进沙箱页，跑「分析 → 清空 → 前后截图」，用来验证清空逻辑。
@@ -161,10 +183,13 @@ node bin\wx135.mjs demo <某个模板.html> --out <输出目录>
 
 ```powershell
 cd <本仓库目录>
-node test\smoke.mjs
+node test\roles.mjs        # 槽位角色规则离线回归
+node test\column-lint.mjs  # 「理学π对」专栏规范 + 成稿体检离线回归
+node test\syntax.mjs       # 12 个工具形状 + apply 注册 + plugin-load.json
+node test\smoke.mjs        # 真浏览器端到端
 ```
 
-覆盖：11 个工具定义形状 → `apply(ctx)` 真实注册链路（`test/fake-dsh-tools.mjs` 替身）→
+覆盖：12 个工具定义形状 → `apply(ctx)` 真实注册链路（`test/fake-dsh-tools.mjs` 替身）→
 `plugin-load.json` → 真浏览器上的 `wx135_status` / `wx135_read` / 备份落盘。
 
 ## v0.1 实测（2026-11-14）
@@ -184,25 +209,27 @@ node test\smoke.mjs
   导语→分节→图片→结语→来源→固定尾部 顺序正确、section 平衡、图片按"全宽/两两一行"落位。
   已知限制：模板大标题若是图片（有些论坛模板就是）则换不了标题 → analyze 会给出 `titleLeaves` 提示换模板。
 
-## 下一步（v0.3+）
+## 下一步
 
-- 用**真实模板 + 真实稿件**跑一遍全流程校准（槽位映射、图片节奏、尾部样式）。
+- 用**真实模板 + 真实稿件**按「理学π对」专栏跑一遍全流程校准（槽位映射、图片节奏、尾部样式）。
 - 模板档案：同一套模板复用「槽位标注」，第二次用就不用重新校准。
-- 标题候选（3 个 `（）|（）`）由 agent 在对话里给；后续可加进 plan 校验。
+- 更多专栏：在 `src/core/columns.js` 里加新栏目（如活动预告/就业信息），规则写 `columns/<栏目>.md`。
 - DSH 右侧「公众号」面板（Client 半侧，可选）：素材拖拽、进度、二维码预览。
-- 把 `WORKFLOW.md` 固化成 skill，一次对话跑完整流程。
 
 ## 仓库结构
 
 ```
 src/index.js         插件入口（注册工具 / 永不抛错的 apply）
-src/tools.js         11 个工具的契约与实现
+src/tools.js         12 个工具的契约与实现
 src/core/
   cdp.js             零依赖 CDP 客户端（Node 内置 WebSocket）
   browser.js         专用调试浏览器：探测 / 自动拉起 / 手动启动命令
   editor.js          135 正文读写（UEditor iframe 直写）、保存、预览二维码
   template.js        模板解剖 / 清空（槽位、照片锚点、trimFooter、标题可编辑性）
+  roles.js           槽位角色判定（rules v2：title/subtitle/subhead/label/decor/text）
   compose.js         排版合成（模板框架 + plan.json → 整篇 HTML）
+  columns.js         专栏规范（理学π对：个人信息/副标题禁用词/图片与加粗规则）
+  lint.js            成稿体检（新色块/小字/大证书/加粗断句/直白副标题/缺个人信息…）
   capture.js         分屏截图（编辑器 / 普通页面）
   sandbox.js         沙箱标签页（清空/合成不碰编辑器）
   atlas.js           图片序号总览图（人工确认哪些是模板示例照片）
@@ -211,10 +238,13 @@ src/core/
   finish.js          快速保存 + 预览链接 + 二维码下载
   imagesize.js       图片头解析（PNG/JPEG/GIF/WEBP/BMP）
   paths.js           数据目录 / 浏览器路径解析
+columns/             栏目手册（li-xue-pi-dui.md = 理学π对手册）
 bin/wx135.mjs        本地 CLI（不装 DSH 也能用）
 assets/footer-*.html 固定尾部（公众号专属素材，勿外传）
 assets/snippets/     版式兜底片段：solid-plate.html（实色框）/ divider.html（分割线）
 scripts/             一键启动调试浏览器
+test/roles.mjs       槽位角色规则离线回归
+test/column-lint.mjs 专栏规范 + 成稿体检离线回归
 test/syntax.mjs      无浏览器静态自检
 test/smoke.mjs       真浏览器端到端自检
 ```

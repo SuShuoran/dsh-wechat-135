@@ -1,7 +1,7 @@
 /**
  * syntax.mjs — 无浏览器、无 DSH 的静态自检（CI / 同学改完代码先跑这个）：
  *   1. 所有模块能 import（语法/路径错误会直接炸）
- *   2. createTools 产出 11 个工具，且形状符合宿主约定
+ *   2. createTools 产出 12 个工具，且形状符合宿主约定
  *      （parameters 是「名→schema」映射，不是完整 JSON Schema；output.schema 才是）
  *   3. apply(ctx) 注册链路跑通（用 test/fake-dsh-tools.mjs 替身 + 假 ctx）
  *   4. plugin-load.json 状态文件正常写出
@@ -27,6 +27,7 @@ const importFrom = (rel) => import(pathToFileURL(join(root, rel)).href);
 const coreModules = [
   'cdp', 'browser', 'paths', 'editor', 'capture', 'template', 'roles',
   'sandbox', 'atlas', 'compose', 'footer', 'upload', 'finish', 'imagesize',
+  'columns', 'lint',
 ];
 for (const name of coreModules) {
   await importFrom(join('src', 'core', `${name}.js`));
@@ -40,7 +41,7 @@ console.log('PASS  import src/tools.js, src/index.js');
 const EXPECTED = [
   'wx135_status', 'wx135_read', 'wx135_shot', 'wx135_eval',
   'wx135_write', 'wx135_template', 'wx135_save', 'wx135_preview',
-  'wx135_upload', 'wx135_compose', 'wx135_finish',
+  'wx135_upload', 'wx135_compose', 'wx135_lint', 'wx135_finish',
 ];
 const tools = toolsModule.createTools((spec) => spec);
 assert.equal(tools.length, EXPECTED.length, `工具数量应为 ${EXPECTED.length}`);

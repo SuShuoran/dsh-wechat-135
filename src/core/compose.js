@@ -7,14 +7,17 @@
  *   plan        {
  *                 title: ["大标题第一行", "第二行"],
  *                 subtitle: "——副标题（可空）",
+ *                 column: "li-xue-pi-dui",       // 可选：专栏 id（compose 前由 columns.js 处理 profile/校验）
+ *                 profile: { name, className, politicalStatus, destination, gpa, score, rank, experience },
  *                 lead: ["导语段落", ...],
  *                 sections: [{
  *                   heading: "启动仪式",            // 分节标题
+ *                   subheading: "稳住光电学习节奏",   // 可选：两行式分节标题的第二行（填模板 subhead 槽位）
  *                   label: "PART.01",               // 可选：模板有"编号"槽位时填进去
- *                   paragraphs: ["…"],
+ *                   paragraphs: ["…", "…**完整短语**…"], // 段落里可用 **整短语/整句** 加粗
  *                   items: ["条目 1", "条目 2"],     // 可选：编号列表（通知/须知类）
  *                   subsections: [{ heading: "离校前", items: ["…"] }],  // 可选：二级标题（复用模板标题样式）+ 条目
- *                   images: ["url" | { url }]
+ *                   images: ["url" | { url, role: "photo"|"cert"|"note" }]
  *                 }],
  *                 closing: "结尾段（可空）",
  *                 credits: { 文字来源, 图片来源 } | null,
@@ -145,12 +148,20 @@ const FILL_BODY = String.raw`
   const leadSlots = slots.filter((s) => s.role === 'text' && inRange(s.block, headerRegion));
   const sectionSlots = ranges.map((r) => ({
     heading: slots.filter((s) => s.role === 'subtitle' && inRange(s.block, r)),
+    subhead: slots.filter((s) => s.role === 'subhead' && inRange(s.block, r)),
     label: slots.filter((s) => s.role === 'label' && inRange(s.block, r)),
     text: slots.filter((s) => s.role === 'text' && inRange(s.block, r)),
   }));
 
   // 5) 文字工具
   const setText = (slot, text) => { if (slot && slot.el) slot.el.textContent = text == null ? '' : String(text); };
+  /**
+   * 段落富文本：支持 **完整短语/整句** 加粗，其余字符照常转义。
+   * 规则见 columns.js：加粗略整句/整短语，不能只粗固定搭配的后半句。
+   */
+  const richHtml = (text) => esc(text == null ? '' : String(text))
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  const setRichText = (slot, text) => { if (slot && slot.el) slot.el.innerHTML = richHtml(text); };
   /**
    * 正文字色：默认 #333；但如果所在容器是深色底（比如模板的深蓝卡片），
    * 再写黑字就看不见了 —— 往上找第一个有背景色的祖先，按亮度决定用白字。
@@ -192,7 +203,7 @@ const FILL_BODY = String.raw`
     const proto = p.cloneNode(true);
     proto.querySelectorAll('[data-wx135-slot]').forEach((e) => e.removeAttribute('data-wx135-slot'));
     const holder = [...proto.querySelectorAll('span,p,strong')].find((h) => (h.textContent || '').trim()) || proto;
-    holder.textContent = text;
+    holder.innerHTML = richHtml(text);
     styleParagraph(holder);
     styleParagraph(proto);
     p.parentNode.insertBefore(proto, p.nextSibling);
@@ -221,34 +232,51 @@ const FILL_BODY = String.raw`
     return '<section style="display:flex;gap:' + gap + 'px;align-items:flex-start;margin:12px 0;">' + cells + '</section>';
   };
   /**
-   * 图片排版规则（来自范文 4–6 的观察）：
+   * 图片排版规则：
    *  - 宽高比 ≥1.5（合影/全景/横版照片）→ 单张全宽大图
    *  - 3 张竖图/方图 → 一行三张（小图并排）
    *  - 其余两两一行；落单的最后一张 92% 宽
-   * @param {string[]} urls
+   *  - role=cert（证书/奖状/文件）或 role=note（笔记/材料截图）：**不放全宽**
+   *    单张 cert ≤60% 宽、note ≤68% 宽；2–3 张并排成小图
+   * @param {Array<{url:string, role?:string}>} items
    */
-  const buildPhotoHtml = (urls) => {
-    if (!urls || !urls.length) return '';
+  const buildPhotoHtml = (items) => {
+    if (!items || !items.length) return '';
     const wide = [];
     const rest = [];
-    for (const url of urls) {
-      const m = imgMeta[url] || { w: 0, h: 0 };
+    const smalls = [];
+    for (const item of items) {
+      const m = imgMeta[item.url] || { w: 0, h: 0 };
       const ratio = m.w && m.h ? m.w / m.h : 1;
-      if (ratio >= 1.5) wide.push(url); else rest.push(url);
+      if (item.role === 'cert' || item.role === 'note') smalls.push(item);
+      else if (ratio >= 1.5) wide.push(item);
+      else rest.push(item);
     }
     const parts = [];
-    for (const url of wide) parts.push(onePhoto(url, '100%'));
-    const allPortraitish = rest.length && rest.every((url) => {
-      const m = imgMeta[url] || { w: 0, h: 0 };
+    for (const item of wide) parts.push(onePhoto(item.url, '100%'));
+    const allPortraitish = rest.length && rest.every((item) => {
+      const m = imgMeta[item.url] || { w: 0, h: 0 };
       return m.w && m.h ? m.w / m.h < 1.15 : true;
     });
     if (rest.length === 3 && allPortraitish) {
-      parts.push(photoRowHtml(rest, 6));
+      parts.push(photoRowHtml(rest.map((it) => it.url), 6));
     } else {
       for (let i = 0; i < rest.length; i += 2) {
         const pair = rest.slice(i, i + 2);
-        if (pair.length === 2) parts.push(photoRowHtml(pair));
-        else parts.push(onePhoto(pair[0], '92%'));
+        if (pair.length === 2) parts.push(photoRowHtml(pair.map((it) => it.url)));
+        else parts.push(onePhoto(pair[0].url, '92%'));
+      }
+    }
+    if (smalls.length) {
+      if (smalls.length === 1) {
+        const width = smalls[0].role === 'cert' ? '60%' : '68%';
+        parts.push(onePhoto(smalls[0].url, width));
+      } else {
+        for (let i = 0; i < smalls.length; i += 3) {
+          const row = smalls.slice(i, i + 3);
+          if (row.length === 1) parts.push(onePhoto(row[0].url, '60%'));
+          else parts.push(photoRowHtml(row.map((it) => it.url), 8));
+        }
       }
     }
     return parts.join('');
@@ -262,7 +290,7 @@ const FILL_BODY = String.raw`
   }
   const planLead = plan.lead || [];
   leadSlots.forEach((slot, i) => {
-    if (i < planLead.length) { setText(slot, planLead[i]); styleParagraph(slot.el); }
+    if (i < planLead.length) { setRichText(slot, planLead[i]); styleParagraph(slot.el); }
     else setText(slot, '');
   });
   // 导语多出来的段落：接在最后一个导语槽位后面
@@ -319,7 +347,7 @@ const FILL_BODY = String.raw`
       const clone = proto.cloneNode(true);
       clone.querySelectorAll('[data-wx135-slot]').forEach((e) => e.removeAttribute('data-wx135-slot'));
       const holder = [...clone.querySelectorAll('p,span,strong')].find((h) => (h.textContent || '').trim()) || clone;
-      holder.textContent = text;
+      holder.innerHTML = richHtml(text);
       if (typeof applyStyle === 'function') {
         applyStyle(clone, holder);
       } else {
@@ -385,6 +413,12 @@ const FILL_BODY = String.raw`
         }
       } else setText(slot, '');
     });
+    // 两行式分节标题的第二行（模板 role=subhead 的槽位，例如「深耕课业 / 稳住光电学习节奏」）
+    const subheadSlots = Array.isArray(slotInfo.subhead) ? slotInfo.subhead : [];
+    if (subheadSlots.length) {
+      const subText = sec.subheading || sec.headingSub || '';
+      subheadSlots.forEach((slot, k) => setText(slot, k === 0 ? subText : ''));
+    }
     // 编号/英文副标（role=label）：plan 给了 label 就填，没给就清空，避免残留【编号】或模板自带的英文标语
     const labelSlots = sec && Array.isArray(slotInfo.label) ? slotInfo.label : [];
     labelSlots.forEach((slot, k) => {
@@ -398,11 +432,11 @@ const FILL_BODY = String.raw`
       }
     });
     let cursor = slotInfo.heading[0] ? slotInfo.heading[0].el : (blocks[range.start] || null);
-    // 段落
+    // 段落（正文里可以用 **整短语/整句** 加粗）
     const paras = sec.paragraphs || [];
     if (slotInfo.text.length) {
       slotInfo.text.forEach((slot, k) => {
-        if (k < paras.length) { setText(slot, paras[k]); styleParagraph(slot.el); cursor = slot.el; }
+        if (k < paras.length) { setRichText(slot, paras[k]); styleParagraph(slot.el); cursor = slot.el; }
         else setText(slot, '');
       });
       if (paras.length > slotInfo.text.length) {
@@ -431,25 +465,25 @@ const FILL_BODY = String.raw`
         if (made.length) cursor = made[made.length - 1];
       }
     }
-    // 图片：本节范围内的锚点优先
-    const imgUrls = (sec.images || [])
-      .map((x) => (typeof x === 'string' ? x : (x && x.url) || ''))
-      .filter(Boolean);
-    if (imgUrls.length) {
+    // 图片：本节范围内的锚点优先；每张图可带 role（cert=证书小图 / note=笔记小图 / photo=默认）
+    const imgItems = (sec.images || [])
+      .map((x) => (typeof x === 'string' ? { url: x } : { url: (x && x.url) || '', role: x && x.role }))
+      .filter((it) => it.url);
+    if (imgItems.length) {
       const anchors = [...root.querySelectorAll('[data-wx135-photo]')].filter((a) => {
         const b = blockIndexOf(a, getBlocks());
         return b >= range.start && b <= range.end;
       });
       if (anchors.length) {
-        anchors[0].insertAdjacentHTML('afterend', buildPhotoHtml(imgUrls));
+        anchors[0].insertAdjacentHTML('afterend', buildPhotoHtml(imgItems));
         anchors.forEach((a) => a.remove());
         stats.anchorsUsed += 1;
       } else if (cursor) {
-        cursor.insertAdjacentHTML('afterend', buildPhotoHtml(imgUrls));
+        cursor.insertAdjacentHTML('afterend', buildPhotoHtml(imgItems));
       } else {
-        blocks[range.start].insertAdjacentHTML('afterend', buildPhotoHtml(imgUrls));
+        blocks[range.start].insertAdjacentHTML('afterend', buildPhotoHtml(imgItems));
       }
-      stats.imagesPlaced += imgUrls.length;
+      stats.imagesPlaced += imgItems.length;
     }
   }
 
