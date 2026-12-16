@@ -1,0 +1,38 @@
+<!-- 分割线（divider）— 版面发空时补一条，颜色取背景勾勒色或主题色降饱和版本。
+     来源：2026-12「小雪·情绪气象站」——删掉 12 张装饰柿子枝照片后，节与节之间出现大片空白，
+     整篇节奏断掉；补一条细线 + 主题小菱形即可接回气口。
+
+     什么时候加：
+       两个分节之间、图与下一段之间出现 > 约 200px 的连续空白；
+       删图 / 删块 / 删掉模板自带分隔之后；
+       模板本身没有任何分隔元素，而正文页越写越长。
+
+     什么时候别加：
+       上一块和下一块已经有边框、卡片、药丸标题在撑节奏 —— 再加线就是叠装饰；
+       一篇文章最多 2~3 处；不要两条相邻；不要彩色粗条、不要与主题无关的图案。
+
+     取色：勾勒色 #ded0ae（米纸）/ #c4b283（金棕）/ #d7e2ef（淡蓝）；
+           主题金 #f3a046 只做渐变淡出，不做实心粗线。
+     外边距：上下 18~26px，左右随模板（一般 0 或与正文同缩进）。
+-->
+
+<!-- 变体 A：左右淡入渐变线 + 中心小菱形（最通用） -->
+<section style="margin: 22px 8px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">
+  <section style="flex: 1 1 auto; height: 1px; background: linear-gradient(to right, rgba(222,208,174,0), #ded0ae);"></section>
+  <section style="flex: 0 0 auto; width: 7px; height: 7px; margin: 0 10px; background-color: #c4b283; transform: rotate(45deg); -webkit-transform: rotate(45deg);"></section>
+  <section style="flex: 1 1 auto; height: 1px; background: linear-gradient(to left, rgba(222,208,174,0), #ded0ae);"></section>
+</section>
+
+<!-- 变体 B：短双线（干净、不抢戏），适合图片与正文之间 -->
+<section style="margin: 20px auto; width: 120px; text-align: center; box-sizing: border-box;">
+  <section style="height: 1px; background-color: #ded0ae;"></section>
+  <section style="height: 5px; line-height: 0; font-size: 0;">&nbsp;</section>
+  <section style="height: 1px; width: 56%; margin: 0 auto; background-color: #ded0ae;"></section>
+</section>
+
+<!-- 变体 C：一条细线 + 中心圆点，适合小贴士、结语之前 -->
+<section style="margin: 24px 30px; display: flex; align-items: center; justify-content: center; box-sizing: border-box;">
+  <section style="flex: 1 1 auto; height: 1px; background-color: #e3d7bb;"></section>
+  <section style="flex: 0 0 auto; width: 5px; height: 5px; margin: 0 9px; border-radius: 100%; background-color: #c4b283;"></section>
+  <section style="flex: 1 1 auto; height: 1px; background-color: #e3d7bb;"></section>
+</section>

@@ -1,0 +1,23 @@
+<!-- 实色框（solid plate）— 文字直接压在有纹理 / 图案 / 照片的底色上时用。
+     来源：2026-12「小雪·情绪气象站」——内文大标题裸压在纸纹上，棕色粗体与底纹打架。
+
+     用法：
+       {{第一行}} / {{第二行}} 换成实际文字（几行就几个 <p>，每行一句，不要靠自动折行）。
+       去掉「｜」这类行尾分隔符：拆成两行后它就是多余的。
+
+     取色（关键：与背景同一色系，亮度只高一档，不要纯白）：
+       米色纸纹底  background #f8f4e6 / border #ded0ae / 文字沿用模板原色
+       淡蓝/淡灰底  background #f7f9fc / border #d7e2ef
+       深色或照片底 background rgba(0,0,0,.28) / border 1px rgba(255,255,255,.35) / 文字 #ffffff
+
+     别做：换字体字号颜色、加阴影/渐变、把框做成全新头图 —— 框只负责「让字从纹理上落地」。
+-->
+<section style="margin: 10px 26px 22px; padding: 12px 8px 11px; background-color: #f8f4e6; border: 1px solid #ded0ae; border-radius: 6px; text-align: center; box-sizing: border-box;">
+  <p style="margin:0; font-size:19px; line-height:1.7; letter-spacing:2px; font-weight:700; color:#8b4b1c;">{{第一行}}</p>
+  <p style="margin:0; font-size:19px; line-height:1.7; letter-spacing:2px; font-weight:700; color:#8b4b1c;">{{第二行}}</p>
+</section>
+
+<!-- 单行版（副标题、栏目标语、一句关键话）： -->
+<section style="margin: 8px 30px 16px; padding: 8px 10px; background-color: #f8f4e6; border: 1px solid #ded0ae; border-radius: 4px; text-align: center; box-sizing: border-box;">
+  <p style="margin:0; font-size:15px; line-height:1.8; letter-spacing:2px; color:#8b7a53;">{{单行文字}}</p>
+</section>

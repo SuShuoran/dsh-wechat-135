@@ -699,7 +699,10 @@ export function createTools(defineTool) {
         + '**不写编辑器**——产物 article.html 再用 wx135_write 写回。'
         + 'plan.json 字段：title[]、subtitle、lead[]、sections[{heading,label,paragraphs[],items[],'
         + 'subsections[{heading,items[]}],images[],textColor}]、closing、'
-        + 'credits{文字来源,图片来源}、networkEditors、footerStyle。',
+        + 'credits{文字来源,图片来源}、networkEditors、footerStyle。'
+        + '合成后按手机宽度扫一遍截图做「版式兜底」：文字直接压在纸纹/图案/照片上 → 套同色系实色框'
+        + '（assets/snippets/solid-plate.html）；删图后出现 >200px 连续空白 → 补一条主题色细分隔线'
+        + '（assets/snippets/divider.html，一篇 2–3 处上限）。见 WORKFLOW.md §4.5。',
       parameters: {
         frame: { type: 'string', required: true, description: '框架 HTML 路径（clean 的 frame.html）。' },
         plan: { type: 'string', required: true, description: '内容方案 plan.json 路径。' },

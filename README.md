@@ -95,6 +95,9 @@ clean 不再"按字号一刀切"，而是把文字叶子判成 6 类角色（`sr
 - **图片**：宽高比 ≥1.5（合影/全景）单张全宽；3 张竖图一行三张；其余两两一行；落单 92%
 - **条目**：`sections[].items` 自动编号（通知/须知类）；`subsections` 里也可跟条目
 - **结构自适应**：模板分节不够时克隆最后一节，多了整段删除
+- **视觉兜底（v0.4.2）**：文字直接压在有纹理/图案/照片的底上时，套同色系实色框
+  （`assets/snippets/solid-plate.html`）；删图后版面出现大片空白时，补一条主题色细分割线
+  （`assets/snippets/divider.html`）。规则细节见 [WORKFLOW.md](./WORKFLOW.md) §4.5
 
 三种常见体裁（活动预告 / 活动回顾 / 通知须知）的结构模板见 WORKFLOW.md。
 
@@ -210,6 +213,7 @@ src/core/
   paths.js           数据目录 / 浏览器路径解析
 bin/wx135.mjs        本地 CLI（不装 DSH 也能用）
 assets/footer-*.html 固定尾部（公众号专属素材，勿外传）
+assets/snippets/     版式兜底片段：solid-plate.html（实色框）/ divider.html（分割线）
 scripts/             一键启动调试浏览器
 test/syntax.mjs      无浏览器静态自检
 test/smoke.mjs       真浏览器端到端自检
